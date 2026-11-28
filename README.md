@@ -63,6 +63,7 @@ La responsabilidad queda separada de los módulos de persistencia:
 * Compatibilidad con la sintaxis nativa de `roony-specification-core`.
 * Soporte para operadores de uno y múltiples valores.
 * Soporte para aliases.
+* Allowlist de campos filtrables vía `IFilterParser` inyectable (sin allowlist nativa; ver [Restringir qué campos son filtrables](#restringir-qué-campos-son-filtrables)).
 * Exclusión automática de parámetros de paginación y ordenamiento.
 * Validación explícita de operadores y valores.
 * Sin dependencia de Spring.
@@ -372,6 +373,47 @@ IFilterParser parser = DefaultFilterParser.withDefaults();
 FilterConditions conditions =
         QueryParamsFilterParser.parse(params, aliases, parser);
 ```
+
+### Restringir qué campos son filtrables
+
+Por defecto, **toda clave del `Map` que no sea `page`/`size`/`sort`** (y cualquier `alias`, renombrado a su campo interno) genera una condición; **no hay allowlist integrada**. Un campo existente en la entidad pero no querido sí se filtra; un campo inexistente no se ignora, falla más adelante (`FilterException INVALID_FIELD` en el adaptador o `InMemoryFilter`).
+
+Como `IFilterParser` es extensible, se **envuelve** el parser por defecto para aceptar solo un conjunto de campos, sin tocar la librería:
+
+```java
+import java.util.Optional;
+import java.util.Set;
+
+import io.github.roony11_1.specification.core.exceptions.FilterErrorCode;
+import io.github.roony11_1.specification.core.exceptions.FilterException;
+import io.github.roony11_1.specification.core.parser.DefaultFilterParser;
+import io.github.roony11_1.specification.core.parser.IFilterParser;
+
+Set<String> filterable = Set.of("nombre", "precio");   // tantos como quieras
+
+IFilterParser base = DefaultFilterParser.withDefaults();
+
+IFilterParser restricted = (field, rawValue) -> {
+    if (!filterable.contains(field))
+        throw new FilterException(
+                FilterErrorCode.INVALID_FIELD, field,
+                "Campo no filtrable: " + field);   // estricto…
+        // return Optional.empty();                 // …o leniente: ignorar
+    return base.parse(field, rawValue);
+};
+
+FilterConditions conditions =
+        QueryParamsFilterParser.parse(params, aliases, restricted);
+```
+
+Detalles:
+
+* `field` llega **ya resuelto por alias**: lista los **nombres internos** (`nombre`, `precio`, `direccion.ciudad`…), no los alias externos. Un alias no puede saltarse la restricción; el ejemplo `"cat" -> "categoria"` exige `filterable` con `categoria`.
+* `page`, `size`, `sort` ya se excluyen antes; no hace falta incluirlos ni restringirlos.
+* Campo **no filtrable** → **estricto**: `FilterException(FilterErrorCode.INVALID_FIELD)` (mapear a HTTP 400); **leniente**: `Optional.empty()` para omitirlo en silencio.
+* Campo permitido pero **inexistente** en la entidad → sigue fallando después en el adaptador de persistencia / `InMemoryFilter`, no aquí.
+* **Rutas anidadas** `a.b`: decidir si se permite solo el campo completo `a.b` o también la raíz `a`. Actualmente `field` llega íntegro (`direccion.ciudad`).
+* La protección aplica a la **entrada** (qué condiciones se generan). Si un campo permitido expone un operador sensible (`LIKE`, rango…), restringir `FilterOperator` dentro del wrapper (`filterableOps`) o aplicar política en la capa de persistencia; no es control de acceso por sí sola.
 
 ## Errores
 
