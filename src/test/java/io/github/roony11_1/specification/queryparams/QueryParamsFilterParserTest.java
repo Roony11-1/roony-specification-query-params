@@ -280,7 +280,7 @@ class QueryParamsFilterParserTest
     {
         FilterConditions conditions = QueryParamsFilterParser.parse(
             Map.of("age", "gte:18"),
-            null
+            (Map<String, String>) null
         );
 
         assertThat(conditions.getConditions())
