@@ -1,19 +1,36 @@
 package io.github.roony11_1.specification.queryparams;
 
-import io.github.roony11_1.specification.core.FilterCondition;
-import io.github.roony11_1.specification.core.FilterConditions;
-import io.github.roony11_1.specification.core.FilterException;
-import io.github.roony11_1.specification.core.FilterOperator;
-import org.junit.jupiter.api.Test;
-
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import io.github.roony11_1.specification.core.filter.FilterCondition;
+import io.github.roony11_1.specification.core.filter.FilterConditions;
+import io.github.roony11_1.specification.core.filter.FilterOperator;
+import io.github.roony11_1.specification.core.exceptions.FilterException;
+import io.github.roony11_1.specification.core.parser.IFilterParser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class QueryParamsFilterParserTest
 {
+    private IFilterParser parser;
+
+    @BeforeEach
+    void setUp()
+    {
+        parser = mock(IFilterParser.class);
+    }
+
+    // ---------------- sintaxis con dos puntos ----------------
+
     @Test
     void valorSimpleConOperadorExplicito()
     {
@@ -90,6 +107,30 @@ class QueryParamsFilterParserTest
     }
 
     @Test
+    void operadorEnMayusculasConDosPuntos()
+    {
+        FilterConditions conditions = QueryParamsFilterParser.parse(
+            Map.of("age", "GT:18")
+        );
+
+        assertThat(conditions.getConditions())
+            .containsExactly(new FilterCondition("age", FilterOperator.GT, "18"));
+    }
+
+    @Test
+    void operadorMixtoConDosPuntos()
+    {
+        FilterConditions conditions = QueryParamsFilterParser.parse(
+            Map.of("code", "LiKe:abc")
+        );
+
+        assertThat(conditions.getConditions())
+            .containsExactly(new FilterCondition("code", FilterOperator.LIKE, "abc"));
+    }
+
+    // ---------------- sintaxis nativa del core ----------------
+
+    @Test
     void soportaSintaxisNativaDelCoreConPipe()
     {
         FilterConditions conditions = QueryParamsFilterParser.parse(
@@ -106,6 +147,31 @@ class QueryParamsFilterParserTest
             new FilterCondition("temp", FilterOperator.BETWEEN, "0", "10")
         );
     }
+
+    @Test
+    void sintaxisInEsCaseInsensitive()
+    {
+        FilterConditions conditions = QueryParamsFilterParser.parse(
+            Map.of("id", "In:1,2")
+        );
+
+        assertThat(conditions.getConditions())
+            .containsExactly(new FilterCondition("id", FilterOperator.IN, "1,2"));
+    }
+
+    @Test
+    void losDosPuntosDentroDelValorNoSeConfundenConOperador()
+    {
+        FilterConditions conditions = QueryParamsFilterParser.parse(
+            Map.of("url", "eq:http://example.com")
+        );
+
+        assertThat(conditions.getConditions())
+            .containsExactly(new FilterCondition(
+                "url", FilterOperator.EQ, "http://example.com"));
+    }
+
+    // ---------------- parametros de paginacion ----------------
 
     @Test
     void excluyeParametrosDePaginacion()
@@ -133,6 +199,8 @@ class QueryParamsFilterParserTest
         assertThat(conditions.isEmpty()).isTrue();
         assertThat(conditions.getConditions()).isEmpty();
     }
+
+    // ---------------- aliases ----------------
 
     @Test
     void aplicaAliases()
@@ -187,6 +255,8 @@ class QueryParamsFilterParserTest
             .containsExactly(new FilterCondition("sucursal.rango", FilterOperator.BETWEEN, "1", "10"));
     }
 
+    // ---------------- entradas vacias o nulas ----------------
+
     @Test
     void mapaVacioDevuelveCondicionesVacias()
     {
@@ -216,6 +286,25 @@ class QueryParamsFilterParserTest
         assertThat(conditions.getConditions())
             .containsExactly(new FilterCondition("age", FilterOperator.GTE, "18"));
     }
+
+    @Test
+    void valorNuloNoGeneraCondicion()
+    {
+        Map<String, String> params = new HashMap<>();
+        params.put("name", null);
+
+        assertThat(QueryParamsFilterParser.parse(params).isEmpty()).isTrue();
+    }
+
+    @Test
+    void valorVacioNoGeneraCondicion()
+    {
+        assertThat(QueryParamsFilterParser.parse(
+            Map.of("name", "")
+        ).isEmpty()).isTrue();
+    }
+
+    // ---------------- errores ----------------
 
     @Test
     void operadorInvalidoPropagaFilterException()
@@ -256,6 +345,58 @@ class QueryParamsFilterParserTest
             .isInstanceOf(FilterException.class)
             .hasMessageContaining("BETWEEN");
     }
+
+    // ---------------- parser inyectado ----------------
+
+    @Test
+    void delegaEnElParserRecibidoConLaSintaxisNormalizada()
+    {
+        FilterCondition expected = new FilterCondition("age", FilterOperator.GT, "18");
+        when(parser.parse("age", "gt|18")).thenReturn(Optional.of(expected));
+
+        FilterConditions conditions = QueryParamsFilterParser.parse(
+            Map.of("age", "gt:18"), Map.of(), parser);
+
+        assertThat(conditions.getConditions()).containsExactly(expected);
+        verify(parser).parse("age", "gt|18");
+    }
+
+    @Test
+    void aplicaAliasAntesDeDelegarEnElParser()
+    {
+        FilterCondition expected = new FilterCondition("user.age", FilterOperator.GTE, "18");
+        when(parser.parse("user.age", "gte|18")).thenReturn(Optional.of(expected));
+
+        FilterConditions conditions = QueryParamsFilterParser.parse(
+            Map.of("age", "gte:18"),
+            Map.of("age", "user.age"),
+            parser);
+
+        assertThat(conditions.getConditions()).containsExactly(expected);
+        verify(parser).parse("user.age", "gte|18");
+    }
+
+    @Test
+    void ignorarElOptionalVacioDelParser()
+    {
+        when(parser.parse("name", "Ricardo")).thenReturn(Optional.empty());
+
+        FilterConditions conditions = QueryParamsFilterParser.parse(
+            Map.of("name", "Ricardo"), Map.of(), parser);
+
+        assertThat(conditions.isEmpty()).isTrue();
+    }
+
+    @Test
+    void parserNullLanzaNullPointerException()
+    {
+        assertThatThrownBy(() -> QueryParamsFilterParser.parse(
+            Map.of("age", "gt:18"), Map.of(), null))
+            .isInstanceOf(NullPointerException.class)
+            .hasMessageContaining("parser");
+    }
+
+    // ---------------- inmutabilidad de la entrada ----------------
 
     @Test
     void noModificaLosParametrosNiAliases()

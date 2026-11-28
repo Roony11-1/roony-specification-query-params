@@ -153,6 +153,8 @@ List<Producto> filtrados = new InMemoryFilter().filter(productos, conditions);
 // [Producto[nombre=Teclado, precio=120, estado=ACTIVO]]
 ```
 
+`InMemoryFilter` viene de `roony-specification-core` 2.0.0 (`io.github.roony11_1.specification.core.memory.InMemoryFilter`); no añade dependencia nueva a este módulo. Condiciones combinadas con `AND`, resultado inmutable, los 12 operadores, conversión al tipo del campo y rutas anidadas `a.b`. Ver el README de `roony-specification-core`.
+
 Y el resultado puede ser utilizado posteriormente por los adaptadores de persistencia:
 
 ```text
@@ -223,11 +225,35 @@ El parser transforma esta representación a las condiciones definidas por `roony
 
 Para los operadores unarios el valor tras `:` se ignora; sirve solo para activar la sintaxis de operador (`is_null:true`). `estado=is_null` **sin** `:` se interpreta como `estado EQ 'is_null'`.
 
+### Operadores unarios
+
+`IS_NULL` / `IS_NOT_NULL` no llevan valor. En query-params se activan con `:` y cualquier contenido tras `:` se ignora:
+
+```text
+?estado=is_null:true
+?estado=is_not_null:true
+```
+
+| Query parameter         | Condición          |
+| ----------------------- | ------------------ |
+| `estado=is_null:true`   | `estado IS NULL`   |
+| `estado=is_not_null:true` | `estado IS NOT NULL` |
+
+```text
+?estado=is_null          → estado EQ 'is_null'   (sin ':' no es operador)
+?estado=is_null:x        → estado IS NULL        (el valor tras ':' se ignora)
+?estado=is_null:true:extra → estado IS NULL
+```
+
 También puede utilizarse la sintaxis nativa del core:
 
 ```text
 ?precio=gte|100
+?estado=is_null|
+?estado=is_not_null|
 ```
+
+(en la forma nativa `|`, el `|` es obligatorio y no lleva nada detrás; `estado=is_null|` produce `estado IS NULL`).
 
 ## Operadores multi-valor
 
@@ -463,6 +489,22 @@ La versión actual es:
 ```text
 2.0.0
 ```
+
+## Migración desde 1.0.0
+
+| 1.0.0 | 2.0.0 |
+| --- | --- |
+| requiere `roony-specification-core` 1.1.0 | requiere `roony-specification-core` **2.0.0** |
+| `io.github.roony11_1.specification.core.FilterCondition` | `io.github.roony11_1.specification.core.filter.FilterCondition` |
+| `io.github.roony11_1.specification.core.FilterConditions` | `io.github.roony11_1.specification.core.filter.FilterConditions` |
+| `io.github.roony11_1.specification.core.FilterOperator` | `io.github.roony11_1.specification.core.filter.FilterOperator` |
+| `io.github.roony11_1.specification.core.FilterException` | `io.github.roony11_1.specification.core.exceptions.FilterException` |
+| dos overloads `parse(params)` / `parse(params, aliases)` | añade `parse(params, aliases, IFilterParser)` |
+| core 1.x `FilterParser.parseAndAdd(...)` interno | core 2.0.0 `IFilterParser.parse(...)` interno; no afecta si solo usas `QueryParamsFilterParser` |
+| `estado=is_null` documentado | usar `estado=is_null:true` (sin `:` → `EQ 'is_null'`) |
+| paquete `io.github.roony11_1.specification.queryparams` | sin cambios |
+
+Si antes leías `FilterConditions` / `FilterCondition` del core, actualiza los imports a `core.filter.*` y aplica la migración 1.x → 2.0.0 de `roony-specification-core`. La sintaxis `operador:valor`, `in:`, `between:`, sintaxis nativa `|`, ignorados `page`/`size`/`sort` y aliases no cambian. Verificado contra `roony-specification-query-params` 1.0.0 y el `QueryParamsFilterParser` 2.0.0.
 
 ## Licencia
 
