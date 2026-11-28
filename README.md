@@ -77,15 +77,31 @@ La responsabilidad queda separada de los módulos de persistencia:
 <dependency>
     <groupId>io.github.roony11-1</groupId>
     <artifactId>roony-specification-query-params</artifactId>
-    <version>1.0.0</version>
+    <version>2.0.0</version>
 </dependency>
 ```
+
+Requiere Java 21. Esta versión requiere `roony-specification-core` 2.0.0; si no estás publicando, asegúrate de tener instalado el core 2.0.0 (`mvn clean install -Dgpg.skip=true` en `roony-specification-core`, o añádelo explícitamente con `<version>2.0.0</version>`).
+
+> 2.0.0 todavía no está publicada en Maven Central (límite mensual de publicación).
+> Mientras tanto puede instalarse localmente desde el repositorio:
+>
+> ```powershell
+> git clone https://github.com/Roony11-1/roony-specification-query-params.git
+> cd roony-specification-query-params
+> mvn clean install -Dgpg.skip=true
+> ```
+>
+> (requiere tener core 2.0.0 instalado primero)
 
 ## Uso
 
 El punto de entrada principal es `QueryParamsFilterParser`.
 
 ```java
+import io.github.roony11_1.specification.core.filter.FilterConditions;
+import io.github.roony11_1.specification.queryparams.QueryParamsFilterParser;
+
 Map<String, String> params = Map.of(
         "sucursal", "like:Central",
         "precio", "gte:100",
@@ -96,7 +112,48 @@ FilterConditions conditions =
         QueryParamsFilterParser.parse(params);
 ```
 
-El resultado puede ser utilizado posteriormente por los adaptadores de persistencia:
+### Ejemplo con una lista
+
+Supongamos un objeto de dominio con tres campos:
+
+```java
+public record Producto(String nombre, Integer precio, String estado) {}
+```
+
+```java
+import java.util.List;
+import java.util.Map;
+
+import io.github.roony11_1.specification.core.filter.FilterCondition;
+import io.github.roony11_1.specification.core.filter.FilterConditions;
+import io.github.roony11_1.specification.core.memory.InMemoryFilter;
+import io.github.roony11_1.specification.queryparams.QueryParamsFilterParser;
+
+List<Producto> productos = List.of(
+        new Producto("Teclado", 120, "ACTIVO"),
+        new Producto("Mouse", 80, "INACTIVO"),
+        new Producto("Monitor", 300, "ACTIVO")
+);
+
+Map<String, String> params = Map.of(
+        "nombre", "like:Teclado",
+        "precio", "gte:100",
+        "estado", "in:ACTIVO,INACTIVO"
+);
+
+FilterConditions conditions = QueryParamsFilterParser.parse(params);
+
+// Tres FilterCondition: campo, operador y valor
+List<FilterCondition> filtros = conditions.getConditions();
+
+// Este módulo no ejecuta la consulta ni conoce la List<Producto>:
+// solo interpreta los parámetros. Para obtener la lista filtrada sin
+// persistencia, el core incluye un ejecutor de referencia en memoria:
+List<Producto> filtrados = new InMemoryFilter().filter(productos, conditions);
+// [Producto[nombre=Teclado, precio=120, estado=ACTIVO]]
+```
+
+Y el resultado puede ser utilizado posteriormente por los adaptadores de persistencia:
 
 ```text
 Map<String, String>
@@ -161,8 +218,10 @@ El parser transforma esta representación a las condiciones definidas por `roony
 | `estado=neq:INACTIVO`   | `estado NE INACTIVO`        |
 | `email=like:@gmail.com` | `email LIKE '%@gmail.com%'` |
 | `nombre=ilike:juan`     | `nombre ILIKE '%juan%'`     |
-| `estado=is_null`        | `estado IS NULL`            |
-| `estado=is_not_null`    | `estado IS NOT NULL`        |
+| `estado=is_null:true`   | `estado IS NULL`            |
+| `estado=is_not_null:true` | `estado IS NOT NULL`      |
+
+Para los operadores unarios el valor tras `:` se ignora; sirve solo para activar la sintaxis de operador (`is_null:true`). `estado=is_null` **sin** `:` se interpreta como `estado EQ 'is_null'`.
 
 También puede utilizarse la sintaxis nativa del core:
 
@@ -258,24 +317,35 @@ Los aliases permiten desacoplar el contrato público de la API de la estructura 
 
 ## API
 
-El módulo expone dos métodos principales:
+El módulo expone tres métodos principales:
 
 ```java
 static FilterConditions parse(
         Map<String, String> params
 );
-```
 
-y:
-
-```java
 static FilterConditions parse(
         Map<String, String> params,
         Map<String, String> aliases
 );
+
+static FilterConditions parse(
+        Map<String, String> params,
+        Map<String, String> aliases,
+        IFilterParser parser
+);
 ```
 
 El segundo método permite proporcionar un conjunto de aliases para transformar los nombres recibidos desde la API.
+
+El tercero además permite inyectar un parser propio (`io.github.roony11_1.specification.core.parser.IFilterParser`); `null` se rechaza. El parser por defecto es `DefaultFilterParser.withDefaults()`, que es extensible con sintaxis propias:
+
+```java
+IFilterParser parser = DefaultFilterParser.withDefaults();
+
+FilterConditions conditions =
+        QueryParamsFilterParser.parse(params, aliases, parser);
+```
 
 ## Errores
 
@@ -391,7 +461,7 @@ El proyecto utiliza versionado semántico mediante versiones publicadas en Maven
 La versión actual es:
 
 ```text
-1.0.0
+2.0.0
 ```
 
 ## Licencia
