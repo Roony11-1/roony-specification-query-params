@@ -63,7 +63,7 @@ La responsabilidad queda separada de los módulos de persistencia:
 * Compatibilidad con la sintaxis nativa de `roony-specification-core`.
 * Soporte para operadores de uno y múltiples valores.
 * Soporte para aliases.
-* Allowlist de campos filtrables vía `IFilterParser` inyectable (sin allowlist nativa; ver [Restringir qué campos son filtrables](#restringir-qué-campos-son-filtrables)).
+* Allowlist de campos filtrables **nativa** vía overloads aditivos con `entityType` (estrategia híbrida `@Filterable`/`FilterableModel`, **default-deny**, rechazo en `roony-specification-core`) **y** vía `IFilterParser` inyectable (wrapper manual, sigue soportado); ver [Restringir qué campos son filtrables](#restringir-qué-campos-son-filtrables).
 * Exclusión automática de parámetros de paginación y ordenamiento.
 * Validación explícita de operadores y valores.
 * Sin dependencia de Spring.
@@ -344,9 +344,10 @@ Los aliases permiten desacoplar el contrato público de la API de la estructura 
 
 ## API
 
-El módulo expone tres métodos principales:
+El módulo expone estos métodos:
 
 ```java
+// firmas actuales (sin allowlist nativa; permiten todo salvo page/size/sort):
 static FilterConditions parse(
         Map<String, String> params
 );
@@ -361,9 +362,28 @@ static FilterConditions parse(
         Map<String, String> aliases,
         IFilterParser parser
 );
+
+// overloads aditivos con allowlist nativa (entityType; default-deny; ver §Restringir qué campos son filtrables):
+static FilterConditions parse(
+        Map<String, String> params,
+        Class<?> entityType
+);
+
+static FilterConditions parse(
+        Map<String, String> params,
+        Class<?> entityType,
+        Map<String, String> aliases
+);
+
+static FilterConditions parse(
+        Map<String, String> params,
+        Class<?> entityType,
+        Map<String, String> aliases,
+        IFilterParser baseParser
+);
 ```
 
-El segundo método permite proporcionar un conjunto de aliases para transformar los nombres recibidos desde la API.
+En las tres firmas actuales, el segundo método permite proporcionar un conjunto de aliases para transformar los nombres recibidos desde la API.
 
 El tercero además permite inyectar un parser propio (`io.github.roony11_1.specification.core.parser.IFilterParser`); `null` se rechaza. El parser por defecto es `DefaultFilterParser.withDefaults()`, que es extensible con sintaxis propias:
 
@@ -376,9 +396,32 @@ FilterConditions conditions =
 
 ### Restringir qué campos son filtrables
 
-Por defecto, **toda clave del `Map` que no sea `page`/`size`/`sort`** (y cualquier `alias`, renombrado a su campo interno) genera una condición; **no hay allowlist integrada**. Un campo existente en la entidad pero no querido sí se filtra; un campo inexistente no se ignora, falla más adelante (`FilterException INVALID_FIELD` en el adaptador o `InMemoryFilter`).
+**Sin `entityType` (firmas actuales, sin cambios):** por defecto, **toda clave del `Map` que no sea `page`/`size`/`sort`** (y cualquier `alias`, renombrado a su campo interno) genera una condición; **no se aplica allowlist nativa**. Un campo existente en la entidad pero no querido sí se filtra; un campo inexistente no se ignora, falla más adelante (`FilterException INVALID_FIELD` en el adaptador o `InMemoryFilter`). El **modo leniente** (ignorar en silencio) **solo** existe envolviendo manualmente el parser (`IFilterParser` inyectable), ver más abajo. Las firmas `parse(params[, aliases[, IFilterParser]])` siguen intactas y **siguen permitiendo todo**.
 
-Como `IFilterParser` es extensible, se **envuelve** el parser por defecto para aceptar solo un conjunto de campos, sin tocar la librería:
+**Con `entityType` (overloads aditivos; sin breaking):** allowlist **nativa** en `roony-specification-core`, **estrategia híbrida**, **default-deny**:
+
+```java
+import io.github.roony11_1.specification.core.filter.FilterConditions;
+import io.github.roony11_1.specification.queryparams.QueryParamsFilterParser;
+
+// @Filterable en Producto y/o Producto implementa FilterableModel (núcleo de roony-specification-core):
+FilterConditions conditions = QueryParamsFilterParser.parse(params, Producto.class);
+
+FilterConditions c2 = QueryParamsFilterParser.parse(params, Producto.class, aliases);
+
+FilterConditions c3 = QueryParamsFilterParser.parse(params, Producto.class, aliases, baseParser);
+```
+
+* **Fuente:** `io.github.roony11_1.specification.core.filter` — `@Filterable` (`FIELD`/`METHOD`/`RECORD_COMPONENT`; `operators` vacío = todos; `externalName`; `nested`; records; herencia; `transient`/`static`/sintéticos no; no se requiere `public`; falla cerrado) como **fuente primaria** + `FilterableModel` **opcional** (entidad lo implementa o se pasa explícitamente; **modelo presente ⇒ manda**; `@Filterable` no amplía; `FilterableModel.none()` ⇒ nada; `filterableFields()` vacío ⇒ nada; `FilterableModel.of(...)`). **Default-deny:** sin `@Filterable` y sin `FilterableModel`, **nada es filtrable**; campo no declarado / nombre mal escrito ⇒ rechazo. Resolver con `FilterableFields.of(entityType)`.
+* Construye un `FilterableFilterParser` (`io.github.roony11_1.specification.core.filter`) por entidad; **rechazo en `roony-specification-core`**, no aquí.
+* Campo **no filtrable** (o `page`/`size`/`sort`, no resoluble, conflicto…) → `FilterException(FilterErrorCode.INVALID_FIELD)`; **operador conocido-pero-no-permitido** (`@Filterable(operators=…)` / `allowedOperators`, vacío = todos; check sobre `FilterCondition.getOperator()` normalizado, `neq`/`equals`, case-insensitive; aridad `INVALID_ARITY`/`MISSING_VALUE`; `INVALID_COLLECTION` aguas abajo (conversión `IN`); valor no válido `INVALID_VALUE`; aplicabilidad al tipo aguas abajo `UNSUPPORTED_TYPE`…) → `FilterException(FilterErrorCode.INVALID_OPERATOR)`. Mapear a HTTP 400; **no enumerar al cliente** la allowlist; `FilterErrorCode` reutilizado; sin nueva enumeración de error. **Este modo es siempre estricto; el leniente no aplica en firmas nuevas**: con `entityType`, campo no filtrable = **rechazo**; leniente (`Optional.empty()` ignorar) **solo** en wrapper manual actual.
+* `entityType == null` → `NullPointerException`; `baseParser == null` → `NullPointerException`; `params` nulo → sin condiciones; `aliases` nulo → alias vacío.
+* **`baseParser`** = parser base para **sintaxis/valores** (`operador:valor` ↔ `operador|`, `in:`, `between:`, escape, sintaxis propia; default `DefaultFilterParser.withDefaults()`); **la allowlist se aplica encima** en `FilterableFilterParser`. No sustituye la allowlist.
+* **Orden fijo / `field` post-alias:** `page`/`size`/`sort` excluidos **sobre la clave original** (antes de alias); query-params `aliases` (key→key'); luego `FilterableFields` alias→interno (`@Filterable(externalName)` + `FilterableModel.aliases()` + `aliases`, **encadenados**; query-params primero; luego `FilterableFields`; **evitar duplicar**; conflicto ⇒ falla cerrado); **chequeo siempre sobre nombre interno tras alias**; **un alias no abre un campo no declarado**; `page/size/sort` incluido vía alias **no reabre**; el campo emitido en `FilterCondition` es el **nombre interno**; raw `null`/`""` → **sin condición**; **`Optional.empty()` no salta el check de campo** (default-deny); `page`/`size`/`sort` no generan condición; `toCoreSyntax`, `EXCLUDED_PARAMS`, `in:`/`between:`, `IN_PREFIX`/`BETWEEN_PREFIX` sin cambios.
+* **Nested `a.b`:** `@Filterable(nested=true)` en `a` + `@Filterable` en `b` en el tipo anidado, o camino explícito `a.b`; operadores del campo hoja; raíz `a` no implica `a.b`; tipo no resoluble ⇒ falla cerrado; ciclos; `InMemoryFilter` lee `a.b`; JPA `a.b` implica join aguas abajo.
+* **Coexistencia con wrapper manual `IFilterParser`:** sigue soportado (ver más abajo). Con `entityType`, `baseParser` es solo la base; la allowlist la aplica `FilterableFilterParser` encima. Un wrapper manual restringido + `parse(params, aliases, restricted)` (firmas actuales) sigue funcionando sin `entityType`.
+
+**Wrapper manual `IFilterParser` (sigue soportado; independiente de las firmas con `entityType`):** como `IFilterParser` es extensible, se **envuelve** el parser por defecto para aceptar solo un conjunto de campos, sin tocar la librería:
 
 ```java
 import java.util.Optional;
@@ -406,14 +449,16 @@ FilterConditions conditions =
         QueryParamsFilterParser.parse(params, aliases, restricted);
 ```
 
-Detalles:
+Detalles del wrapper manual:
 
-* `field` llega **ya resuelto por alias**: lista los **nombres internos** (`nombre`, `precio`, `direccion.ciudad`…), no los alias externos. Un alias no puede saltarse la restricción; el ejemplo `"cat" -> "categoria"` exige `filterable` con `categoria`.
-* `page`, `size`, `sort` ya se excluyen antes; no hace falta incluirlos ni restringirlos.
-* Campo **no filtrable** → **estricto**: `FilterException(FilterErrorCode.INVALID_FIELD)` (mapear a HTTP 400); **leniente**: `Optional.empty()` para omitirlo en silencio.
-* Campo permitido pero **inexistente** en la entidad → sigue fallando después en el adaptador de persistencia / `InMemoryFilter`, no aquí.
-* **Rutas anidadas** `a.b`: decidir si se permite solo el campo completo `a.b` o también la raíz `a`. Actualmente `field` llega íntegro (`direccion.ciudad`).
-* La protección aplica a la **entrada** (qué condiciones se generan). Si un campo permitido expone un operador sensible (`LIKE`, rango…), restringir `FilterOperator` dentro del wrapper (`filterableOps`) o aplicar política en la capa de persistencia; no es control de acceso por sí sola.
+* `field` llega **ya resuelto por alias**: lista los **nombres internos** (`nombre`, `precio`, `direccion.ciudad`…), no los alias externos. Un alias no puede saltarse la restricción; el ejemplo `"cat" -> "categoria"` exige `filterable` con `categoria`. En las firmas con `entityType`, los alias propios del modelo (`@Filterable(externalName)` + `FilterableModel.aliases()`) también se resuelven antes del check.
+* `page`, `size`, `sort` ya se excluyen antes; no hace falta incluirlos ni restringirlos. Con `entityType`, `page/size/sort` siguen excluidos.
+* Campo **no filtrable** → **estricto**: `FilterException(FilterErrorCode.INVALID_FIELD)` (mapear a HTTP 400); **leniente**: `Optional.empty()` para omitirlo en silencio. **La leniencia solo aplica aquí (wrapper manual); con `entityType`, campo no filtrable = rechazo.** Las firmas con `entityType` no tienen modo leniente.
+* Campo permitido pero **inexistente** en la entidad → sigue fallando después en el adaptador de persistencia / `InMemoryFilter`, no aquí. (Con `entityType`, `FilterableFields` ya solo abre campos legibles/resolubles; `InMemoryFilter` vuelve a rechazar campo inexistente `INVALID_FIELD`.)
+* **Rutas anidadas** `a.b`: decidir si se permite solo el campo completo `a.b` o también la raíz `a`. `field` llega íntegro (`direccion.ciudad`); en el wrapper manual tú decides; con `entityType`, se aplican las reglas nested de `FilterableFields`.
+* La protección aplica a la **entrada** (qué condiciones se generan). Si un campo permitido expone un operador sensible (`LIKE`, rango…), restringir `FilterOperator` dentro del wrapper (o con `@Filterable(operators=…)`/`allowedOperators` en `entityType`) o aplicar política en la capa de persistencia; **no es control de acceso por sí sola**.
+
+**Seguridad:** la allowlist es de **entrada**; **no es control de acceso BD**; la capa de persistencia **no debe confiar solo** en esto; construir `Criteria`/`Specification`, **nunca concatenar SQL**; no loguear valores sensibles; `page`/`size`/`sort` fuera; no enumerar al cliente la allowlist; restringir operadores sensibles y aplicar política aguas abajo. **Hibernate `@Filter`** distinto (inyecta `WHERE`; no es seguridad). **`IFilterSyntax` no sirve para restringir**: `supports(String rawValue)` no recibe el campo; `EqualitySyntax.supports` siempre `true`; la restricción va en `IFilterParser.parse` (no se usa `IFilterSyntax` para la allowlist); `FilterableFilterParser` no reemplaza `DefaultFilterParser` por defecto. **Aditivo, sin breaking**; `InMemoryFilter` ya rechaza campo inexistente; la allowlist aplica en construcción (`FilterableFilterParser`/`FilterableFields.validate`). Ver README de `roony-specification-core`.
 
 ## Errores
 
