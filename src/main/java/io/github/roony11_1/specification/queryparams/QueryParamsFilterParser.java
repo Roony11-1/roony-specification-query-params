@@ -125,7 +125,7 @@ public final class QueryParamsFilterParser
         return parse(params, aliases, parser);
     }
 
-    private static String toCoreSyntax(String value)
+    static String toCoreSyntax(String value)
     {
         if (value == null || hasNativePrefix(value))
             return value;

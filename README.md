@@ -286,6 +286,72 @@ precio BETWEEN 100 AND 1000
 
 Estos valores son delegados al parser de `roony-specification-core`.
 
+## Combinación lógica: AND, OR, NOT
+
+`QueryParamsFilterParser.parse(...)` produce `FilterConditions` = **AND** plano (sin cambios). Para **OR / NOT / agrupación**, el módulo añade **`QueryParamsExpressionParser`**, que produce un `FilterExpression` del core (**AND + OR + NOT**; con NOT se pueden construir **proposiciones**). **Solo en `roony-specification-query-params`; no se toca `roony-specification-jpa`.** **Sin XOR.** **Aditivo; sin breaking; sin nueva dependencia.**
+
+### Sintaxis
+
+```java
+import io.github.roony11_1.specification.core.filter.FilterExpression;
+import io.github.roony11_1.specification.queryparams.QueryParamsExpressionParser;
+
+FilterExpression expr = QueryParamsExpressionParser.parse(
+        "([nombre=like:Teclado] OR [precio=gte:300]) AND NOT [estado=INACTIVO]");
+
+// ejecutar en memoria (core):
+List<Producto> filtrados = new io.github.roony11_1.specification.core.memory.InMemoryFilter()
+        .filter(productos, expr);
+```
+
+**Gramática** (keywords `AND`, `OR`, `NOT`, **case-insensitive**; espacios insignificantes fuera de `[...]`):
+
+```text
+expression := or
+or         := and (OR and)*
+and        := not (AND not)*
+not        := NOT not | primary
+primary    := '(' expression ')' | '[' field '=' value ']'
+```
+
+* Cada condición va entre corchetes **`[field=value]`** para que su valor **no colisione** con `AND`/`OR`/`NOT`, paréntesis ni separadores. Los ejemplos `?campo=...` de arriba se ponen dentro de `[...]`; la sintaxis por campo es la **misma** (`field=value`, `field=op|value...`, `field=op:value...`, `in:a,b`, `between:a,b`, `is_null|`, escape `\|`/`\\`, `operador:valor` ↔ `operador|`, `in:`/`between:`).
+* Dentro de `[...]`, el **`=` primero** separa campo y valor; un `]` literal en el valor se escribe **`\]`**; espacios insignificantes fuera de `[...]`; campo se hace `trim`.
+* **Precedencia:** `NOT` > `AND` > `OR`. `a OR b AND c == a OR (b AND c)`. Paréntesis `(...)` para agrupar. `NOT NOT a == a`.
+* Se requiere **keyword explícito** `AND`/`OR`; la lista plana sin keywords es `QueryParamsFilterParser.parse(Map)`. Cadena vacía/nula ⇒ `FilterExpression.and()` (**verdadero**).
+* **Semántica** (2VL, `AND[]=true`, `OR[]=false`, NULL, etc.): ver `FilterExpression` en el README de `roony-specification-core`. Una condición sobre campo `null` es falsa salvo `IS_NULL`; `NOT(...)` niega; no es SQL `UNKNOWN`.
+* **Sin XOR.** `a XOR b = (a AND NOT b) OR (NOT a AND b)`.
+
+### Aliases y allowlist
+
+Mismas reglas que `QueryParamsFilterParser`:
+
+* `aliases` (key→key') **query-params** se aplican antes; luego `FilterableFilterParser` resuelve alias del modelo; **un alias no abre un campo no declarado**; rechazo en core.
+* Overloads con `entityType` (`@Filterable` + `FilterableModel`, **default-deny**) construyen `FilterableFilterParser`; la combinación lógica **no amplía**; cada hoja se valida (`INVALID_FIELD`/`INVALID_OPERATOR`); `baseParser` solo es base de sintaxis/valores. No se enumera la allowlist. **No es control de acceso BD.**
+* **`page`/`size`/`sort`** reservados: una condición `[page=...]`/`[size=...]`/`[sort=...]` se **rechaza** (`INVALID_FIELD`), **no se omite** (omitir una hoja dentro de `OR`/`NOT` cambiaría la proposición). Un alias no los reabre.
+* Condición malformada (`[a=1] AND`, `(`, `[`, `[a=1]`, `[a=]`, `[a]`, `[=x]`, `[a=1] x`…) ⇒ `FilterException` `INVALID_OPERATOR`. Operador por campo inválido ⇒ `INVALID_OPERATOR`. Campo no filtrable ⇒ `INVALID_FIELD`. **No se enumera la allowlist.**
+
+### API añadida
+
+```java
+// sin allowlist:
+static FilterExpression parse(String filter);
+static FilterExpression parse(String filter, Map<String, String> aliases);
+static FilterExpression parse(String filter, Map<String, String> aliases, IFilterParser parser);
+
+// con allowlist nativa (entityType; default-deny; base custom opcional):
+static FilterExpression parse(String filter, Class<?> entityType);
+static FilterExpression parse(String filter, Class<?> entityType, Map<String, String> aliases);
+static FilterExpression parse(String filter, Class<?> entityType, Map<String, String> aliases, IFilterParser baseParser);
+```
+
+### XOR
+
+No hay `XOR` en `FilterOperator`, `FilterExpression` ni en esta sintaxis. Se arma con AND + OR + NOT (y con `(...)`, `in:`, `neq`, `is_null`, …):
+
+```text
+(a AND NOT b) OR (NOT a AND b)
+```
+
 ## Parámetros ignorados
 
 Los parámetros relacionados con paginación y ordenamiento se excluyen automáticamente de las condiciones de filtrado:
