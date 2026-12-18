@@ -318,7 +318,7 @@ primary    := '(' expression ')' | '[' field '=' value ']'
 * Dentro de `[...]`, el **`=` primero** separa campo y valor; un `]` literal en el valor se escribe **`\]`**; espacios insignificantes fuera de `[...]`; campo se hace `trim`.
 * **Precedencia:** `NOT` > `AND` > `OR`. `a OR b AND c == a OR (b AND c)`. Paréntesis `(...)` para agrupar. `NOT NOT a == a`.
 * Se requiere **keyword explícito** `AND`/`OR`; la lista plana sin keywords es `QueryParamsFilterParser.parse(Map)`. Cadena vacía/nula ⇒ `FilterExpression.and()` (**verdadero**).
-* **Semántica** (2VL, `AND[]=true`, `OR[]=false`, NULL, etc.): ver `FilterExpression` en el README de `roony-specification-core`. Una condición sobre campo `null` es falsa salvo `IS_NULL`; `NOT(...)` niega; no es SQL `UNKNOWN`.
+* **Semántica** (SQL 3VL, `AND[]=TRUE`, `OR[]=FALSE`, NULL/`UNKNOWN`, etc.): ver `FilterExpression` en el README de `roony-specification-core`. Una condición sobre campo `null` es `UNKNOWN` salvo `IS_NULL`; `NOT UNKNOWN = UNKNOWN`; solo `TRUE` conserva la fila, igual que en SQL y que en `InMemoryFilter`.
 * **Sin XOR.** `a XOR b = (a AND NOT b) OR (NOT a AND b)`.
 
 ### Aliases y allowlist

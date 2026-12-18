@@ -42,7 +42,7 @@ import io.github.roony11_1.specification.core.parser.IFilterParser;
  * o {@code OR} entre condiciones; la lista plana sin keywords es
  * {@link QueryParamsFilterParser#parse(Map)}.
  * <p>
- * <b>NULL/2VL</b>, semantica de evaluacion, vacios, etc.: ver
+ * <b>NULL/3VL</b>, semantica de evaluacion, vacios, etc.: ver
  * {@link FilterExpression}. <b>Sin XOR.</b> <b>Aditivo; sin breaking.</b>
  * <p>
  * <b>{@code page}/{@code size}/{@code sort}:</b> reservados; una condicion
