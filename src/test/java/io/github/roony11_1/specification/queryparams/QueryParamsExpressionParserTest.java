@@ -269,6 +269,15 @@ class QueryParamsExpressionParserTest
     }
 
     @Test
+    void malformadoUsaInvalidSyntax()
+    {
+        assertThatThrownBy(() -> QueryParamsExpressionParser.parse("([nombre=x]"))
+            .isInstanceOfSatisfying(FilterException.class, ex ->
+                assertThat(((FilterException) ex).getCode())
+                    .isEqualTo(FilterErrorCode.INVALID_SYNTAX));
+    }
+
+    @Test
     void vacioEsAndVacio()
     {
         assertThat(QueryParamsExpressionParser.parse("")).isEqualTo(FilterExpression.and());

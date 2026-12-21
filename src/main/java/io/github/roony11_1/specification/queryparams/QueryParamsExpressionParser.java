@@ -336,7 +336,7 @@ public final class QueryParamsExpressionParser
         private FilterException error(String message)
         {
             return new FilterException(
-                FilterErrorCode.INVALID_OPERATOR, null,
+                FilterErrorCode.INVALID_SYNTAX, null,
                 message + " [en posicion " + pos + "]");
         }
     }
