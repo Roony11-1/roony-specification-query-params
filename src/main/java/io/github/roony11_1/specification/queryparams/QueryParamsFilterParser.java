@@ -70,11 +70,14 @@ public final class QueryParamsFilterParser
      * Igual que {@link #parse(Map)}, pero con <b>allowlist</b>: solo se aceptan
      * campos declarados filtrables en {@code entityType} (via {@code @Filterable}
      * y/o {@link io.github.roony11_1.specification.core.filter.FilterableModel};
-     * <b>estrategia hibrida</b>, <b>default-deny</b>). Construye un
+     * <b>estrategia hibrida</b>; politica {@code @FilterMode} del modelo o
+     * {@code STRICT} por defecto = <b>default-deny</b>). Construye un
      * {@link FilterableFilterParser} por entidad ({@link FilterableFields#of(Class)})
      * con base {@link DefaultFilterParser#withDefaults()}; el rechazo ocurre en
      * core ({@code FilterException} {@code INVALID_FIELD}/{@code INVALID_OPERATOR});
-     * no se enumera al cliente la allowlist. {@code page}/{@code size}/{@code sort}
+     * no se enumera al cliente la allowlist. En {@code FilterPolicy.OPEN} pasan
+     * todos los campos legibles salvo {@code @NotFilterable}, que gana siempre.
+     * {@code page}/{@code size}/{@code sort}
      * siguen excluidos; vacios -> sin condicion. Firmas sin {@code entityType}
      * intactas (permiten todo).
      *

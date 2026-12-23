@@ -78,13 +78,13 @@ La responsabilidad queda separada de los módulos de persistencia:
 <dependency>
     <groupId>io.github.roony11-1</groupId>
     <artifactId>roony-specification-query-params</artifactId>
-    <version>2.3.0</version>
+    <version>2.4.0</version>
 </dependency>
 ```
 
-Requiere Java 21. Esta versión requiere `roony-specification-core` 2.3.0; si no estás publicando, asegúrate de tener instalado el core 2.3.0 (`mvn clean install -Dgpg.skip=true` en `roony-specification-core`, o añádelo explícitamente con `<version>2.3.0</version>`).
+Requiere Java 21. Esta versión requiere `roony-specification-core` 2.4.0; si no estás publicando, asegúrate de tener instalado el core 2.4.0 (`mvn clean install -Dgpg.skip=true` en `roony-specification-core`, o añádelo explícitamente con `<version>2.4.0</version>`).
 
-> 2.3.0 todavía no está publicada en Maven Central (límite mensual de publicación).
+> 2.4.0 todavía no está publicada en Maven Central (límite mensual de publicación).
 > Mientras tanto puede instalarse localmente desde el repositorio:
 >
 > ```powershell
@@ -93,7 +93,7 @@ Requiere Java 21. Esta versión requiere `roony-specification-core` 2.3.0; si no
 > mvn clean install -Dgpg.skip=true
 > ```
 >
-> (requiere tener core 2.3.0 instalado primero)
+> (requiere tener core 2.4.0 instalado primero)
 
 ## Uso
 
@@ -478,9 +478,9 @@ FilterConditions c2 = QueryParamsFilterParser.parse(params, Producto.class, alia
 FilterConditions c3 = QueryParamsFilterParser.parse(params, Producto.class, aliases, baseParser);
 ```
 
-* **Fuente:** `io.github.roony11_1.specification.core.filter` — `@Filterable` (`FIELD`/`METHOD`/`RECORD_COMPONENT`; `operators` vacío = todos; `externalName`; `nested`; records; herencia; `transient`/`static`/sintéticos no; no se requiere `public`; falla cerrado) como **fuente primaria** + `FilterableModel` **opcional** (entidad lo implementa o se pasa explícitamente; **modelo presente ⇒ manda**; `@Filterable` no amplía; `FilterableModel.none()` ⇒ nada; `filterableFields()` vacío ⇒ nada; `FilterableModel.of(...)`). **Default-deny:** sin `@Filterable` y sin `FilterableModel`, **nada es filtrable**; campo no declarado / nombre mal escrito ⇒ rechazo. Resolver con `FilterableFields.of(entityType)`.
+* **Fuente:** `io.github.roony11_1.specification.core.filter` — `@Filterable` (`FIELD`/`METHOD`/`RECORD_COMPONENT`; `operators` vacío = todos; `externalName`; `nested`; records; herencia; `transient`/`static`/sintéticos no; no se requiere `public`; falla cerrado) como **fuente primaria** + `FilterableModel` **opcional** (entidad lo implementa o se pasa explícitamente; **modelo presente ⇒ manda**; `@Filterable` no amplía; `FilterableModel.none()` ⇒ nada; `filterableFields()` vacío ⇒ nada; `FilterableModel.of(...)`). **Política:** `FilterableFields.of(entityType)` respeta `@FilterMode` del modelo (`STRICT` por defecto = default-deny; `OPEN` = todos los campos legibles salvo `@NotFilterable`). **`@NotFilterable` gana siempre** (también sobre `@Filterable`). Sin `@Filterable` y sin `FilterableModel` en `STRICT`, **nada es filtrable**; campo no declarado / nombre mal escrito ⇒ rechazo.
 * Construye un `FilterableFilterParser` (`io.github.roony11_1.specification.core.filter`) por entidad; **rechazo en `roony-specification-core`**, no aquí.
-* Campo **no filtrable** (o `page`/`size`/`sort`, no resoluble, conflicto…) → `FilterException(FilterErrorCode.INVALID_FIELD)`; **operador conocido-pero-no-permitido** (`@Filterable(operators=…)` / `allowedOperators`, vacío = todos; check sobre `FilterCondition.getOperator()` normalizado, `neq`/`equals`, case-insensitive; aridad `INVALID_ARITY`/`MISSING_VALUE`; `INVALID_COLLECTION` aguas abajo (conversión `IN`); valor no válido `INVALID_VALUE`; aplicabilidad al tipo aguas abajo `UNSUPPORTED_TYPE`…) → `FilterException(FilterErrorCode.INVALID_OPERATOR)`. Mapear a HTTP 400; **no enumerar al cliente** la allowlist; `FilterErrorCode` reutilizado; sin nueva enumeración de error. **Este modo es siempre estricto; el leniente no aplica en firmas nuevas**: con `entityType`, campo no filtrable = **rechazo**; leniente (`Optional.empty()` ignorar) **solo** en wrapper manual actual.
+* Campo **no filtrable** (o `page`/`size`/`sort`, no resoluble, conflicto…) → `FilterException(FilterErrorCode.INVALID_FIELD)`; **operador conocido-pero-no-permitido** (`@Filterable(operators=…)` / `allowedOperators`, vacío = todos; check sobre `FilterCondition.getOperator()` normalizado, `neq`/`equals`, case-insensitive; aridad `INVALID_ARITY`/`MISSING_VALUE`; `INVALID_COLLECTION` aguas abajo (conversión `IN`); valor no válido `INVALID_VALUE`; aplicabilidad al tipo aguas abajo `UNSUPPORTED_TYPE`…) → `FilterException(FilterErrorCode.INVALID_OPERATOR)`. Mapear a HTTP 400; **no enumerar al cliente** la allowlist; `FilterErrorCode` reutilizado; sin nueva enumeración de error. Con `entityType`, la allowlist nunca es leniente: un campo no filtrable = **rechazo**; el modo leniente (`Optional.empty()` ignorar) **solo** existe en el wrapper manual actual. Para `OPEN` puntual sin anotar el modelo, construye `new FilterableFilterParser(FilterableFields.of(entityType).withPolicy(FilterPolicy.OPEN))` y pásalo como parser.
 * `entityType == null` → `NullPointerException`; `baseParser == null` → `NullPointerException`; `params` nulo → sin condiciones; `aliases` nulo → alias vacío.
 * **`baseParser`** = parser base para **sintaxis/valores** (`operador:valor` ↔ `operador|`, `in:`, `between:`, escape, sintaxis propia; default `DefaultFilterParser.withDefaults()`); **la allowlist se aplica encima** en `FilterableFilterParser`. No sustituye la allowlist.
 * **Orden fijo / `field` post-alias:** `page`/`size`/`sort` excluidos **sobre la clave original** (antes de alias); query-params `aliases` (key→key'); luego `FilterableFields` alias→interno (`@Filterable(externalName)` + `FilterableModel.aliases()` + `aliases`, **encadenados**; query-params primero; luego `FilterableFields`; **evitar duplicar**; conflicto ⇒ falla cerrado); **chequeo siempre sobre nombre interno tras alias**; **un alias no abre un campo no declarado**; `page/size/sort` incluido vía alias **no reabre**; el campo emitido en `FilterCondition` es el **nombre interno**; raw `null`/`""` → **sin condición**; **`Optional.empty()` no salta el check de campo** (default-deny); `page`/`size`/`sort` no generan condición; `toCoreSyntax`, `EXCLUDED_PARAMS`, `in:`/`between:`, `IN_PREFIX`/`BETWEEN_PREFIX` sin cambios.
@@ -640,8 +640,15 @@ El proyecto utiliza versionado semántico mediante versiones publicadas en Maven
 La versión actual es:
 
 ```text
-2.3.0
+2.4.0
 ```
+
+### Novedades 2.4.0
+
+* Depende de `roony-specification-core` **2.4.0**: `FilterPolicy` (`STRICT`/`OPEN`), `@FilterMode`, `@NotFilterable`, constructor con la clase de entidad en los builders y `policy(...)`.
+* El parser de query params (`QueryParamsFilterParser`, `QueryParamsExpressionParser`) no cambia su API: las firmas con `entityType` delegan en `FilterableFields.of(entityType)`, que ahora respeta `@FilterMode` y `@NotFilterable`. Las firmas sin `entityType` siguen sin allowlist.
+
+## Versionado anterior
 
 ### Novedades 2.3.0
 
