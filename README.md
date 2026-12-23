@@ -78,13 +78,13 @@ La responsabilidad queda separada de los módulos de persistencia:
 <dependency>
     <groupId>io.github.roony11-1</groupId>
     <artifactId>roony-specification-query-params</artifactId>
-    <version>2.0.0</version>
+    <version>2.2.0</version>
 </dependency>
 ```
 
-Requiere Java 21. Esta versión requiere `roony-specification-core` 2.0.0; si no estás publicando, asegúrate de tener instalado el core 2.0.0 (`mvn clean install -Dgpg.skip=true` en `roony-specification-core`, o añádelo explícitamente con `<version>2.0.0</version>`).
+Requiere Java 21. Esta versión requiere `roony-specification-core` 2.2.0; si no estás publicando, asegúrate de tener instalado el core 2.2.0 (`mvn clean install -Dgpg.skip=true` en `roony-specification-core`, o añádelo explícitamente con `<version>2.2.0</version>`).
 
-> 2.0.0 todavía no está publicada en Maven Central (límite mensual de publicación).
+> 2.2.0 todavía no está publicada en Maven Central (límite mensual de publicación).
 > Mientras tanto puede instalarse localmente desde el repositorio:
 >
 > ```powershell
@@ -93,7 +93,7 @@ Requiere Java 21. Esta versión requiere `roony-specification-core` 2.0.0; si no
 > mvn clean install -Dgpg.skip=true
 > ```
 >
-> (requiere tener core 2.0.0 instalado primero)
+> (requiere tener core 2.2.0 instalado primero)
 
 ## Uso
 
@@ -640,8 +640,13 @@ El proyecto utiliza versionado semántico mediante versiones publicadas en Maven
 La versión actual es:
 
 ```text
-2.0.0
+2.2.0
 ```
+
+### Novedades 2.2.0
+
+* Depende de `roony-specification-core` **2.2.0**, que añade la capa fluida de alto nivel en `AbstractFilterBuilder` (`equalTo`, `iLike`, `between`, `withWhen`, ...) y unifica la allowlist con `withFilterable(Class<?>)` / `withFilterable(Class<?>, FilterableModel)`.
+* El parser de query params (`QueryParamsFilterParser`, `QueryParamsExpressionParser`) no cambia: sigue produciendo `FilterConditions` / `FilterExpression` de core, y la allowlist se valida al construir con el builder.
 
 ## Migración desde 1.0.0
 
